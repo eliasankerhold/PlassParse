@@ -2,9 +2,9 @@
 # Relative paths are relative to this file. Use forward slashes (D:/data) or doubled backslashes.
 
 [paths]
-logfiles_dir = "D:/PLASSYS/Logs"                  # PLASSYS log files; sub-directories are searched too
-backup_dir   = "D:/PLASSYS/ThicknessTracker/backup"   # copy of the latest values, refreshed on every Update
-tool_log_dir = "D:/PLASSYS/ThicknessTracker/logs"     # reset logs (with timestamp), reset_history.csv, tracker.log
+logfiles_dir = "C:\\Users\\ankerhe1\\Documents\\PLASSYS"            # PLASSYS log files; sub-directories are searched too
+backup_dir   = "C:\\Users\\ankerhe1\\Documents\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
+tool_log_dir = "C:\\Users\\ankerhe1\\Documents\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
 # Optional:
 # state_dir     = "state"                 # working state file (default: folder 'state' next to this file)
 # password_file = "reset_password.json"   # salted password hash (default: next to this file).
@@ -12,7 +12,7 @@ tool_log_dir = "D:/PLASSYS/ThicknessTracker/logs"     # reset logs (with timesta
 
 [processing]
 log_pattern         = "*.log"   # which files in logfiles_dir are PLASSYS logs
-pocket_tolerance_mm = 5.0       # crucible counts as 'in pocket' if within +-this of the pocket position
+pocket_tolerance_mm = 10.0      # crucible counts as 'in pocket' if within +-this of the pocket position
 min_rate_nm_s       = 0.01      # QCM rates below this are treated as noise
 min_hv_kV           = 1.0       # QCM rate is ignored while the e-gun HV is below this
 # initial_since = "2026-09-01 00:00:00"   # only used before the first Reset: ignore log files older than this
@@ -21,10 +21,40 @@ min_hv_kV           = 1.0       # QCM rate is ignored while the e-gun HV is belo
 # One block per crucible pocket. 'tooling' (optional, default 1.0) scales the QCM thickness.
 [[pockets]]
 number = 1
-name = "Al (example)"
-position_mm = 210.7
+name = "Ti"
+position_mm = 364.2
 
 [[pockets]]
 number = 2
-name = "Ti (example)"
-position_mm = 364.2
+name = "Al"
+position_mm = 313.4
+
+[[pockets]]
+number = 3
+name = "Al"
+position_mm = 253.9
+
+[[pockets]]
+number = 4
+name = "Al"
+position_mm = 210.7
+
+[[pockets]]
+number = 5
+name = "Al"
+position_mm = 159.7
+
+[[pockets]]
+number = 6
+name = "Al"
+position_mm = 109.2
+
+[[pockets]]
+number = 7
+name = "Al"
+position_mm = 58.2
+
+[[pockets]]
+number = 8
+name = "Al"
+position_mm = 7.2
