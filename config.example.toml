@@ -2,9 +2,9 @@
 # Relative paths are relative to this file. Use forward slashes (D:/data) or doubled backslashes.
 
 [paths]
-logfiles_dir = "C:\\Users\\ankerhe1\\Documents\\PLASSYS"            # PLASSYS log files; sub-directories are searched too
-backup_dir   = "C:\\Users\\ankerhe1\\Documents\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
-tool_log_dir = "C:\\Users\\ankerhe1\\Documents\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
+logfiles_dir = "C:\\Users\\ALICE\\PLASSYS"            # PLASSYS log files; sub-directories are searched too
+backup_dir   = "C:\\Users\\ALICE\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
+tool_log_dir = "C:\\Users\\ALICE\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
 # Optional:
 # state_dir     = "state"                 # working state file (default: folder 'state' next to this file)
 # password_file = "reset_password.json"   # salted password hash (default: next to this file).
