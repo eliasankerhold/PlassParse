@@ -2,9 +2,9 @@
 # Relative paths are relative to this file. Use forward slashes (D:/data) or doubled backslashes.
 
 [paths]
-logfiles_dir = "C:\\Users\\ALICE\\PLASSYS"            # PLASSYS log files; sub-directories are searched too
-backup_dir   = "C:\\Users\\ALICE\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
-tool_log_dir = "C:\\Users\\ALICE\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
+logfiles_dir = ".\\PLASSYS"            # PLASSYS log files; sub-directories are searched too
+backup_dir   = ".\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
+tool_log_dir = ".\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
 # Optional:
 # exclude_dirs = ["old_runs", "C:\\Users\\ALICE\\PLASSYS\\test"]   # folders (incl. sub-folders) that are NOT scanned for logs.
 #                                         # Relative paths are relative to logfiles_dir. The tool's own backup/log/state
