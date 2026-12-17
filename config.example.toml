@@ -6,6 +6,9 @@ logfiles_dir = "C:\\Users\\ALICE\\PLASSYS"            # PLASSYS log files; sub-d
 backup_dir   = "C:\\Users\\ALICE\\PLASSYS\\backups"    # copy of the latest values, refreshed on every Update
 tool_log_dir = "C:\\Users\\ALICE\\PLASSYS\\logs"       # reset logs (with timestamp), reset_history.csv, tracker.log
 # Optional:
+# exclude_dirs = ["old_runs", "C:\\Users\\ALICE\\PLASSYS\\test"]   # folders (incl. sub-folders) that are NOT scanned for logs.
+#                                         # Relative paths are relative to logfiles_dir. The tool's own backup/log/state
+#                                         # folders are skipped automatically if they lie inside logfiles_dir.
 # state_dir     = "state"                 # working state file (default: folder 'state' next to this file)
 # password_file = "reset_password.json"   # salted password hash (default: next to this file).
 #                                         # Put it in a folder that normal users can read but not write.

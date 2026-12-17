@@ -9,7 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tracker.config import ConfigError, load_config
-from tracker.core import PasswordNotSet, Tracker, WrongPassword, ResetLocked
+from tracker.core import (HISTORY_HEADER, ManualEntryError, PasswordNotSet, ResetLocked, Tracker, WrongPassword,
+                          parse_value_nm)
+from tracker.state import StateError
 from tracker.logparser import LogFormatError, parse_header
 from tracker.security import PasswordError, set_password, verify_password
 
@@ -248,6 +250,249 @@ class TestReset(Base):
         tr2 = self.tracker()
         self.assertEqual(tr2.snapshot()["total"]["qcm_nm"], 0.0)
         self.assertNotEqual(tr2.snapshot()["last_reset"], "never")
+
+
+class TestExclusions(Base):
+    def cfg_with(self, paths_extra="", logs="logs", backup="backup", toollogs="toollogs"):
+        txt = CONFIG.replace('logfiles_dir = "logs"', f'logfiles_dir = "{logs}"') \
+                    .replace('backup_dir = "backup"', f'backup_dir = "{backup}"') \
+                    .replace('tool_log_dir = "toollogs"', f'tool_log_dir = "{toollogs}"') \
+                    .replace("[paths]\n", "[paths]\n" + paths_extra + "\n", 1)
+        with open(self.cfg_path, "w") as f:
+            f.write(txt)
+
+    def test_relative_exclusion_prunes_directory_and_children_but_not_lookalikes(self):
+        os.makedirs(os.path.join(self.d, "logs", "sub2"))
+        self.log("a.log")
+        self.log("sub/b.log")
+        self.log("sub/deeper/c.log")
+        self.log("sub2/d.log")                              # 'sub2' must NOT be excluded by 'sub'
+        junk = os.path.join(self.d, "logs", "sub", "junk.log")
+        open(junk, "wb").write(b"garbage")                  # would be reported if the folder were entered
+        self.cfg_with('exclude_dirs = ["sub"]')
+        tr = self.tracker()
+        r = tr.update()
+        self.assertEqual(r.new_files, 2)                    # a.log + sub2/d.log
+        self.assertEqual(r.failed, [])
+        self.assertAlmostEqual(tr.snapshot()["rows"][0]["qcm_nm"], 120.0, places=3)
+
+    def test_nested_and_absolute_exclusion(self):
+        self.log("a.log")
+        self.log("sub/b.log")
+        self.log("sub/deeper/c.log")
+        absdir = os.path.join(self.d, "logs", "sub", "deeper")
+        self.cfg_with(f'exclude_dirs = ["{absdir.replace(os.sep, "/")}"]')
+        tr = self.tracker()
+        self.assertEqual(tr.update().new_files, 2)          # c.log excluded, a.log and b.log counted
+
+    def test_exclusion_added_later_removes_counted_files_and_can_be_undone(self):
+        self.log("a.log")
+        self.log("sub/b.log")
+        tr = self.tracker()
+        tr.update()
+        self.assertAlmostEqual(tr.snapshot()["rows"][0]["qcm_nm"], 120.0, places=3)
+        self.cfg_with('exclude_dirs = ["sub"]')
+        tr = self.tracker()
+        r = tr.update()
+        self.assertEqual(r.excluded_removed, 1)
+        self.assertTrue(any("excluded" in w for w in r.warnings))
+        self.assertAlmostEqual(tr.snapshot()["rows"][0]["qcm_nm"], 60.0, places=3)
+        self.assertEqual(tr.snapshot()["files_counted"], 1)
+        self.cfg_with("")                                   # exclusion removed again -> counted again
+        tr = self.tracker()
+        tr.update()
+        self.assertAlmostEqual(tr.snapshot()["rows"][0]["qcm_nm"], 120.0, places=3)
+
+    def test_exclusion_does_not_force_reintegration(self):
+        self.log("a.log")
+        self.log("sub/b.log")
+        tr = self.tracker()
+        tr.update()
+        self.cfg_with('exclude_dirs = ["sub"]')
+        self.assertFalse(self.tracker().snapshot()["config_changed"])
+
+    def test_own_directories_inside_log_dir_are_never_scanned(self):
+        self.log("a.log")
+        for sub in ("toollogs", "backup", "state"):
+            os.makedirs(os.path.join(self.d, "logs", sub))
+            open(os.path.join(self.d, "logs", sub, "tracker.log"), "w").write("2026 INFO text")
+        self.cfg_with("state_dir = \"logs/state\"", toollogs="logs/toollogs", backup="logs/backup")
+        tr = self.tracker()
+        r = tr.update()
+        self.assertEqual((r.considered, r.failed), (1, []))
+
+    def test_tool_log_dir_equal_to_log_dir_skips_tracker_log_by_name(self):
+        self.log("a.log")
+        open(os.path.join(self.d, "logs", "tracker.log"), "w").write("2026 INFO text")
+        self.cfg_with("", toollogs="logs")
+        tr = self.tracker()
+        r = tr.update()
+        self.assertEqual((r.considered, r.failed), (1, []))
+
+    def test_missing_exclusion_directory_gives_warning_not_error(self):
+        self.log("a.log")
+        self.cfg_with('exclude_dirs = ["does_not_exist"]')
+        r = self.tracker().update()
+        self.assertTrue(any("not found" in w for w in r.warnings))
+        self.assertEqual(r.new_files, 1)
+
+    def test_invalid_exclusion_config(self):
+        for bad in ('exclude_dirs = "sub"', 'exclude_dirs = ["."]', 'exclude_dirs = [".."]'):
+            self.cfg_with(bad)
+            with self.assertRaises(ConfigError, msg=bad):
+                load_config(self.cfg_path)
+
+
+class TestManualEntries(Base):
+    def setUp(self):
+        super().setUp()
+        self.pw = os.path.join(self.d, "reset_password.json")
+        self.log("a.log")
+        self.tr = self.tracker()
+        self.tr.update()
+
+    def test_manual_value_is_kept_apart_from_log_values_and_flagged(self):
+        e = self.tr.add_manual(1, 12.5, "profilometer check")
+        self.assertEqual((e["id"], e["source"], e["pocket"]), (1, "manual", 1))
+        s = self.tr.snapshot()
+        r = s["rows"][0]
+        self.assertAlmostEqual(r["qcm_nm"], 60.0, places=3)                 # log values untouched
+        self.assertAlmostEqual(r["substrate_nm"], 19.95, places=3)
+        self.assertAlmostEqual(r["manual_nm"], 12.5, places=6)
+        self.assertAlmostEqual(r["total_nm"], 72.5, places=3)
+        self.assertEqual(s["rows"][1]["manual_nm"], 0.0)
+        self.assertAlmostEqual(s["total"]["qcm_nm"], 90.0, places=3)        # totals keep both sources apart
+        self.assertAlmostEqual(s["total"]["manual_nm"], 12.5, places=6)
+        self.assertAlmostEqual(s["total"]["total_nm"], 102.5, places=3)
+        me = s["manual_entries"][0]
+        self.assertEqual((me["source"], me["comment"]), ("manual", "profilometer check"))
+        self.assertTrue(me["user"])
+
+    def test_manual_entries_survive_update_config_change_and_restart(self):
+        self.tr.add_manual(2, 5.0, "start offset")
+        self.tr.update()
+        with open(self.cfg_path, "w") as f:
+            f.write(CONFIG.replace("210.7", "100.0"))                       # changes fingerprint -> full re-integration
+        tr2 = self.tracker()
+        tr2.update()
+        self.assertAlmostEqual(tr2.snapshot()["rows"][1]["manual_nm"], 5.0, places=6)
+        self.assertEqual(len(tr2.snapshot()["manual_entries"]), 1)
+
+    def test_validation(self):
+        bad = [(1, 0, "zero value"), (1, 1000.01, "too large"), (1, -1000.01, "too large"),
+               (1, float("nan"), "nan value"), (1, float("inf"), "inf value"),
+               (1, 5, "  "), (1, 5, "ab"), (9, 5, "unknown pocket")]
+        for pocket, v, c in bad:
+            with self.assertRaises(ManualEntryError, msg=str((pocket, v, c))):
+                self.tr.add_manual(pocket, v, c)
+        self.assertEqual(self.tr.snapshot()["manual_entries"], [])
+        self.tr.add_manual(1, 1000.0, "limit is allowed")
+        self.tr.add_manual(1, -1000.0, "negative limit is allowed")
+
+    def test_parse_value_nm(self):
+        self.assertEqual(parse_value_nm(" 12,5 "), 12.5)
+        self.assertEqual(parse_value_nm("-3.25"), -3.25)
+        for bad in ("abc", "", "1,234.5", "nan", "inf", "1 2 3x"):
+            with self.assertRaises(ManualEntryError, msg=bad):
+                parse_value_nm(bad)
+
+    def test_negative_values_are_allowed_and_ids_are_sequential(self):
+        self.tr.add_manual(1, 10.0, "first entry")
+        e = self.tr.add_manual(1, -4.0, "correction of #1")
+        self.assertEqual(e["id"], 2)
+        self.assertAlmostEqual(self.tr.snapshot()["rows"][0]["manual_nm"], 6.0, places=6)
+
+    def test_entries_persist_in_state_and_backup(self):
+        self.tr.add_manual(1, 7.0, "persist me")
+        self.assertEqual(len(self.tracker().snapshot()["manual_entries"]), 1)
+        os.remove(self.tr.store.path)                                       # restored from backup
+        self.assertEqual(len(self.tracker().snapshot()["manual_entries"]), 1)
+
+    def test_failed_save_rolls_back(self):
+        def boom(_state):
+            raise OSError("disk full")
+        self.tr.store.save = boom
+        with self.assertRaises(OSError):
+            self.tr.add_manual(1, 7.0, "will not be stored")
+        self.assertEqual(self.tr.snapshot()["manual_entries"], [])
+        self.assertEqual(self.tr.state["manual_counter"], 0)
+
+    def test_entry_for_pocket_removed_from_config_is_shown_as_orphaned(self):
+        self.tr.add_manual(2, 5.0, "pocket 2 offset")
+        with open(self.cfg_path, "w") as f:
+            f.write(CONFIG.split("[[pockets]]\nnumber = 2")[0])
+        s = self.tracker().snapshot()
+        self.assertEqual(s["orphaned"], {"manual_nm": 5.0, "pockets": [2]})
+        self.assertAlmostEqual(s["total"]["manual_nm"], 5.0, places=6)      # never silently dropped
+
+    def test_reset_saves_manual_entries_flagged_and_clears_them(self):
+        set_password(self.pw, "secret123")
+        self.tr.add_manual(1, 12.5, "profilometer check")
+        self.tr.add_manual(2, -3.0, "wrong earlier value")
+        path = self.tr.reset("secret123")
+        data = json.load(open(path))
+        self.assertEqual(data["sources"]["manual_nm"], "manual entries")
+        self.assertEqual([(e["pocket"], e["value_nm"], e["source"]) for e in data["manual_entries"]],
+                         [(1, 12.5, "manual"), (2, -3.0, "manual")])
+        self.assertAlmostEqual(data["pockets"][0]["qcm_nm"], 60.0, places=3)   # logs and manual stay separate
+        self.assertAlmostEqual(data["pockets"][0]["manual_nm"], 12.5, places=6)
+        import csv
+        rows = list(csv.DictReader(open(os.path.join(self.d, "toollogs", "reset_history.csv"), encoding="utf-8")))
+        self.assertEqual(list(rows[0].keys()), HISTORY_HEADER)
+        man = [r for r in rows if r["source"] == "manual"]
+        self.assertEqual([(r["pocket"], r["manual_nm"], r["qcm_nm"]) for r in man], [("1", "12.500", ""), ("2", "-3.000", "")])
+        self.assertEqual(man[0]["comment"], "profilometer check")
+        self.assertTrue(all(r["manual_nm"] == "" for r in rows if r["source"] == "logs"))
+        self.assertEqual(self.tr.snapshot()["manual_entries"], [])
+        self.assertEqual(self.tr.snapshot()["total"]["manual_nm"], 0.0)
+        self.assertEqual(self.tr.add_manual(1, 1.0, "after the reset")["id"], 3)   # IDs stay unique across resets
+
+    def test_old_format_reset_history_is_renamed_not_appended(self):
+        set_password(self.pw, "secret123")
+        os.makedirs(os.path.join(self.d, "toollogs"))
+        old = os.path.join(self.d, "toollogs", "reset_history.csv")
+        open(old, "w", encoding="utf-8").write("reset_time,previous_reset,pocket,name,position_mm,qcm_nm,substrate_nm\n"
+                                              "2026-01-01 10:00:00,never,1,Al,210.7,5.000,1.000\n")
+        self.tr.reset("secret123")
+        v1 = os.path.join(self.d, "toollogs", "reset_history_v1.csv")
+        self.assertIn("2026-01-01 10:00:00", open(v1, encoding="utf-8").read())
+        self.assertEqual(open(old, encoding="utf-8").readline().strip(), ",".join(HISTORY_HEADER))
+
+    def test_wrong_password_reset_keeps_manual_entries(self):
+        set_password(self.pw, "secret123")
+        self.tr.add_manual(1, 3.0, "keep me")
+        with self.assertRaises(WrongPassword):
+            self.tr.reset("nope")
+        self.assertEqual(len(self.tr.snapshot()["manual_entries"]), 1)
+
+
+class TestStateMigration(Base):
+    def test_schema_1_state_is_migrated_without_loss(self):
+        self.log("a.log")
+        tr = self.tracker()
+        tr.update()
+        st = json.load(open(tr.store.path))
+        st["schema"] = 1                                    # what the v1.0.0 tool wrote
+        del st["manual"], st["manual_counter"]
+        json.dump(st, open(tr.store.path, "w"))
+        tr2 = self.tracker()
+        self.assertEqual(tr2.store.migrated_from, 1)
+        s = tr2.snapshot()
+        self.assertAlmostEqual(s["total"]["qcm_nm"], 90.0, places=3)
+        self.assertEqual(s["manual_entries"], [])
+        tr2.add_manual(1, 2.0, "after migration")
+        self.assertEqual(json.load(open(tr2.store.path))["schema"], 2)
+
+    def test_unknown_future_schema_is_refused(self):
+        self.log("a.log")
+        tr = self.tracker()
+        tr.update()
+        for path in (tr.store.path, tr.store.backup_path):
+            st = json.load(open(path))
+            st["schema"] = 99
+            json.dump(st, open(path, "w"))
+        with self.assertRaises(StateError):
+            self.tracker()
 
 
 class TestPasswordAndConfig(unittest.TestCase):

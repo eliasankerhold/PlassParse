@@ -38,6 +38,7 @@ class Config:
     min_hv_kV: float = 1.0
     sample_interval_s: Optional[float] = None
     initial_since: Optional[datetime] = None
+    exclude_dirs: List[str] = field(default_factory=list)   # absolute, normalised; see load_config
 
     def fingerprint(self) -> dict:
         """Everything that influences the integrated numbers. If it changes, files are re-integrated."""
@@ -104,10 +105,26 @@ def load_config(path: str) -> Config:
         since = since.replace(tzinfo=None)
 
     backup_dir = p(_req(paths, "backup_dir", "paths"))
+    logfiles_dir = p(_req(paths, "logfiles_dir", "paths"))
+
+    # Directories excluded from the log scan. Relative paths are relative to logfiles_dir.
+    ex_raw = paths.get("exclude_dirs", [])
+    if isinstance(ex_raw, str) or not isinstance(ex_raw, list):
+        raise ConfigError("exclude_dirs must be a list, e.g. exclude_dirs = [\"old_runs\", \"D:/tests\"]")
+    root_n = os.path.normcase(logfiles_dir)
+    exclude_dirs = []
+    for e in ex_raw:
+        v = os.path.expandvars(os.path.expanduser(str(e)))
+        full = os.path.normpath(v if os.path.isabs(v) else os.path.join(logfiles_dir, v))
+        full_n = os.path.normcase(full)
+        if full_n == root_n or root_n.startswith(full_n.rstrip(os.sep) + os.sep):
+            raise ConfigError(f"exclude_dirs entry '{e}' is (or contains) the log directory itself")
+        if full not in exclude_dirs:
+            exclude_dirs.append(full)
     interval = proc.get("sample_interval_s")
     return Config(
         config_path=path,
-        logfiles_dir=p(_req(paths, "logfiles_dir", "paths")),
+        logfiles_dir=logfiles_dir,
         backup_dir=backup_dir,
         tool_log_dir=p(_req(paths, "tool_log_dir", "paths")),
         state_dir=p(paths.get("state_dir", os.path.join(base, "state"))),
@@ -119,4 +136,5 @@ def load_config(path: str) -> Config:
         min_hv_kV=float(proc.get("min_hv_kV", 1.0)),
         sample_interval_s=float(interval) if interval is not None else None,
         initial_since=since,
+        exclude_dirs=exclude_dirs,
     )

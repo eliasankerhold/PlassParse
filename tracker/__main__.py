@@ -16,13 +16,18 @@ def _default_config() -> str:
 
 
 def _print_table(snap):
-    print(f"{'#':>3}  {'name':<20} {'pos [mm]':>9} {'QCM [nm]':>12} {'substrate [nm]':>15}")
+    print(f"{'#':>3}  {'name':<20} {'pos [mm]':>9} {'logs QCM':>11} {'logs substr.':>13} {'manual':>9} {'total':>11}   [nm]")
     for r in snap["rows"]:
-        print(f"{r['number']:>3}  {r['name']:<20} {r['position_mm']:>9.1f} {r['qcm_nm']:>12,.1f} {r['substrate_nm']:>15,.1f}")
-    u, t = snap["unassigned"], snap["total"]
-    print(f"{'':>3}  {'unassigned':<20} {'':>9} {u['qcm_nm']:>12,.1f} {u['substrate_nm']:>15,.1f}")
-    print(f"{'':>3}  {'TOTAL':<20} {'':>9} {t['qcm_nm']:>12,.1f} {t['substrate_nm']:>15,.1f}")
-    print(f"last update: {snap['last_update']}   last reset: {snap['last_reset']}   files: {snap['files_counted']}")
+        print(f"{r['number']:>3}  {r['name']:<20} {r['position_mm']:>9.1f} {r['qcm_nm']:>11,.1f} "
+              f"{r['substrate_nm']:>13,.1f} {r['manual_nm']:>+9,.1f} {r['total_nm']:>11,.1f}")
+    u, t, o = snap["unassigned"], snap["total"], snap["orphaned"]
+    print(f"{'':>3}  {'unassigned':<20} {'':>9} {u['qcm_nm']:>11,.1f} {u['substrate_nm']:>13,.1f}")
+    if o["manual_nm"]:
+        print(f"{'':>3}  {'manual, not in cfg':<20} {'':>9} {'':>11} {'':>13} {o['manual_nm']:>+9,.1f}")
+    print(f"{'':>3}  {'TOTAL':<20} {'':>9} {t['qcm_nm']:>11,.1f} {t['substrate_nm']:>13,.1f} "
+          f"{t['manual_nm']:>+9,.1f} {t['total_nm']:>11,.1f}")
+    print(f"last update: {snap['last_update']}   last reset: {snap['last_reset']}   "
+          f"files: {snap['files_counted']}   manual entries: {len(snap['manual_entries'])}")
 
 
 def main(argv=None) -> int:

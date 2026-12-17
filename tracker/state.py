@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from typing import List, Tuple
 
-SCHEMA = 1
+SCHEMA = 2        # 2: added "manual" (manually entered thickness values) and "manual_counter"
 
 
 class StateError(Exception):
@@ -14,7 +14,7 @@ class StateError(Exception):
 
 def new_state() -> dict:
     return {"schema": SCHEMA, "last_reset": None, "last_update": None, "fingerprint": None,
-            "totals": {}, "files": {}, "failed": {}}
+            "totals": {}, "files": {}, "failed": {}, "manual": [], "manual_counter": 0}
 
 
 def _atomic_write(path: str, data: dict) -> None:
@@ -38,8 +38,14 @@ def _atomic_write(path: str, data: dict) -> None:
 def _read(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         d = json.load(f)
-    if not isinstance(d, dict) or d.get("schema") != SCHEMA or "files" not in d:
+    if not isinstance(d, dict) or "files" not in d:
         raise ValueError("unexpected state content")
+    if d.get("schema") == 1:                       # migrate: v1 has no manual entries, nothing else changes
+        d.update(schema=SCHEMA, manual=[], manual_counter=0, _migrated_from=1)
+    elif d.get("schema") != SCHEMA:
+        raise ValueError(f"unsupported state schema {d.get('schema')!r}")
+    if not isinstance(d.get("manual"), list):
+        raise ValueError("manual entries missing or damaged")
     return d
 
 
@@ -47,8 +53,14 @@ class StateStore:
     def __init__(self, state_dir: str, backup_dir: str):
         self.path = os.path.join(state_dir, "thickness_state.json")
         self.backup_path = os.path.join(backup_dir, "thickness_state_backup.json")
+        self.migrated_from = None                  # set by load() if an older state file was upgraded
 
     def load(self) -> Tuple[dict, List[str]]:
+        state, warnings = self._load()
+        self.migrated_from = state.pop("_migrated_from", None)
+        return state, warnings
+
+    def _load(self) -> Tuple[dict, List[str]]:
         warnings = []
         if os.path.isfile(self.path):
             try:
